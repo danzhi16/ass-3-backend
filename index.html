@@ -2,37 +2,134 @@
 <html>
 <head>
   <title>Blog CRUD</title>
+  <meta charset="utf-8" />
+  <style>
+    body { font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial; padding: 20px; max-width: 800px; margin: auto; }
+    .blog { border: 1px solid #ddd; padding: 12px; margin-bottom: 10px; border-radius: 6px; }
+    .buttons { margin-top: 8px; }
+    button { margin-right: 8px; }
+    small { color: #666; }
+    textarea { width: 100%; height: 100px; }
+    input, textarea { padding: 8px; border: 1px solid #ccc; border-radius: 4px; box-sizing: border-box; }
+  </style>
 </head>
 <body>
-  <h2>Create Blog</h2>
+<h2>Create Blog</h2>
 
-  <input id="title" placeholder="Title"><br><br>
-  <textarea id="body" placeholder="Body"></textarea><br><br>
-  <button onclick="createBlog()">Create</button>
+<input id="title" placeholder="Title"><br><br>
+<textarea id="body" placeholder="Body"></textarea><br><br>
+<button id="createBtn">Create</button>
 
-  <h2>All Blogs</h2>
-  <div id="blogs"></div>
+<h2>All Blogs</h2>
+<div id="blogs"></div>
 
-  <script>
-    async function createBlog() {
-      await fetch("/api/blogs", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          title: title.value,
-          body: body.value
-        })
-      });
-      loadBlogs();
+<script>
+  const titleInput = document.getElementById('title');
+  const bodyInput = document.getElementById('body');
+  const blogsDiv = document.getElementById('blogs');
+  const createBtn = document.getElementById('createBtn');
+
+  createBtn.addEventListener('click', createBlog);
+
+  async function createBlog() {
+    const title = titleInput.value.trim();
+    const body = bodyInput.value.trim();
+    if (!title && !body) return;
+
+    const res = await fetch('/api/blogs', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title, body })
+    });
+
+    if (res.ok) {
+      titleInput.value = '';
+      bodyInput.value = '';
+      await loadBlogs();
+    } else {
+      const err = await res.json().catch(() => ({ error: 'Unknown error' }));
+      alert('Create failed: ' + (err.error || res.statusText));
     }
+  }
 
-    async function loadBlogs() {
-      const res = await fetch("/api/blogs");
+  async function loadBlogs() {
+    blogsDiv.innerHTML = 'Loading...';
+    try {
+      const res = await fetch('/api/blogs');
       const data = await res.json();
-      blogs.innerHTML = data.map(b => `<p>${b.title}</p>`).join("");
+      if (!Array.isArray(data)) {
+        blogsDiv.innerHTML = 'No blogs found.';
+        return;
+      }
+      blogsDiv.innerHTML = data.map(b => {
+        const created = b.createdAt ? new Date(b.createdAt).toLocaleString() : '';
+        const safeTitle = escapeHtml(b.title || '');
+        const safeBody = escapeHtml(b.body || '');
+        return `
+            <div class="blog" data-id="${b._id}">
+              <h3>${safeTitle}</h3>
+              <p>${safeBody.replace(/\n/g, '<br>')}</p>
+              <small>${created}</small>
+              <div class="buttons">
+                <button onclick="editBlog('${b._id}')">Edit</button>
+                <button onclick="deleteBlog('${b._id}')">Delete</button>
+              </div>
+            </div>
+          `;
+      }).join('');
+    } catch (e) {
+      blogsDiv.innerHTML = 'Failed to load blogs.';
     }
+  }
 
-    loadBlogs();
-  </script>
+  async function deleteBlog(id) {
+    if (!confirm('Delete this blog?')) return;
+    const res = await fetch('/api/blogs/' + id, { method: 'DELETE' });
+    if (res.ok || res.status === 204) {
+      await loadBlogs();
+    } else {
+      alert('Delete failed');
+    }
+  }
+
+  async function editBlog(id) {
+    // fetch current values to prefill prompts
+    const resGet = await fetch('/api/blogs/' + id);
+    if (!resGet.ok) { alert('Could not load blog'); return; }
+    const blog = await resGet.json();
+    const newTitle = prompt('Edit title:', blog.title || '');
+    if (newTitle === null) return; // cancelled
+    const newBody = prompt('Edit body:', blog.body || '');
+    if (newBody === null) return;
+
+    const res = await fetch('/api/blogs/' + id, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title: newTitle, body: newBody })
+    });
+    if (res.ok) {
+      await loadBlogs();
+    } else {
+      const err = await res.json().catch(() => ({}));
+      alert('Update failed: ' + (err.error || res.statusText));
+    }
+  }
+
+  // simple HTML escape
+  function escapeHtml(str) {
+    return String(str)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
+  }
+
+  // expose functions used in inline onclick
+  window.deleteBlog = deleteBlog;
+  window.editBlog = editBlog;
+
+  loadBlogs();
+</script>
 </body>
 </html>
